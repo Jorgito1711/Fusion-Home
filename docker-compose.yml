@@ -1,0 +1,16 @@
+name: fusion-home
+services:
+  web:
+    build: .
+    container_name: fusion-home
+    ports:
+      - "8090:8000"
+    environment:
+      TZ: Europe/Madrid
+    volumes:
+      - fusion_data:/data   # database and automatic backups
+      - fusion_keys:/keys   # master encryption key, kept apart from the database
+    restart: unless-stopped
+volumes:
+  fusion_data:
+  fusion_keys:
