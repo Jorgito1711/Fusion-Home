@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FUSIÓN HOME</title>
+<meta name="claude:search" content="Prototipo interactivo en español de la pantalla de inicio de un panel domótico para tableta. Incluye luces, clima, seguridad, música y escenas con datos de demostración, en un diseño oscuro y sobrio.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<nav id="nav" aria-label="Secciones"></nav>
+<main>
+<div id="top"><div class="cap"><button data-ir="Inicio" aria-label="Inicio" title="Inicio"><i data-lucide="house"></i></button><span class="migas">FUSIÓN HOME<i>·</i><b id="migas">Inicio</b></span></div><div class="cap"><button data-ir="Asistente" aria-label="Asistente" title="Asistente"><i data-lucide="mic"></i></button><button id="avatar" aria-label="Cuenta" aria-haspopup="menu"></button></div><div id="menu" role="menu"></div></div>
+<div id="inicio">
+<header>
+<div><div id="hora">--:--</div><div class="mu" id="fecha"></div></div>
+<div class="sum"><h1 id="resumen"></h1><div class="mu" id="tiempo">Lugo: 11°, nublado. Mañana 13° / 7°</div><div class="mu" id="aviso" role="status"></div></div>
+<span class="demo" data-demo>Demostración</span>
+</header>
+<div class="grid">
+<div class="col">
+<section id="s-luces"><h2>Luces</h2><div class="chips" id="salas"></div><div class="g" id="luces"></div></section>
+</div>
+<div class="col">
+<section id="clima"><h2>Clima</h2><div class="g"><div class="row"><span><b class="big" id="obj"></b><small id="ahora"></small></span><button class="step" data-t="-0.5" aria-label="Bajar temperatura">−</button><button class="step" data-t="0.5" aria-label="Subir temperatura">+</button></div></div></section>
+<section id="seg"><h2>Seguridad</h2><div class="g"><button class="row" id="puerta"></button><div class="cam"><i data-lucide="video-off"></i>Sin cámara conectada</div></div></section>
+</div>
+<div class="col">
+<section id="s-musica"><h2>Música</h2><div class="g"><button class="row" id="play"></button></div></section>
+<section id="s-escenas"><h2>Escenas</h2><div class="g" id="escenas"></div></section>
+<section id="s-asistente"><div class="g"><button class="row" data-ir="Asistente"><div id="linea"></div><span>Hablar con FUSIÓN<small>La voz llegará en la fase 5</small></span></button></div></section>
+</div>
+</div>
+</div>
+<div id="hab">
+<header><h1>Habitaciones</h1><span class="demo" data-demo>Demostración</span></header>
+<div class="hab"><div class="g" id="lista"></div><div class="col" id="detalle" aria-live="polite"></div></div>
+</div>
+<div id="ajustes"></div>
+<div id="otra"><h1></h1><p class="mu"></p><div></div></div>
+</main>
+<div id="acceso"></div>
+<dialog id="dlg"></dialog>
+<dialog id="conf"><h2>¿Abrir la puerta principal?</h2><p class="mu">En esta demostración no se abre ninguna puerta real.</p><div><button class="btn" id="no">Cancelar</button><button class="btn" id="si" style="color:var(--al)">Abrir puerta</button></div></dialog>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.453.0/dist/umd/lucide.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const api=async(m,u,b)=>{const r=await fetch("/api"+u,{method:m,headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});if(r.status===401&&!u.startsWith("/auth"))mostrarAcceso();if(!r.ok){const x=await r.json().catch(()=>({}));throw new Error(typeof x.detail==="string"?x.detail:"No se pudo completar la acción.")}return r.status===204?null:r.json()};
+let H={rooms:[],devices:[],scenes:[],demo:false},sala="Todas",elegida=null,suena=false,msg="",pendiente=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const icono=n=>`<i data-lucide="${esc(n)}"></i>`;
+const iconos=()=>window.lucide&&lucide.createIcons();
+const of=(t,room)=>H.devices.filter(d=>d.type===t&&(room==null||d.room_id===room));
+const num=v=>Number(v).toLocaleString("es-ES",{minimumFractionDigits:1,maximumFractionDigits:1});
+const filaLuz=d=>`<button class="row" role="switch" aria-checked="${!!d.state.on}" data-luz="${d.id}">${icono("lightbulb")}<span>${esc(d.name)}<small>${d.state.on===undefined?"Sin estado":d.state.on?"Encendida":"Apagada"}</small></span><div class="sw"></div></button>`;
+const pInner=p=>`${icono(p.state.locked===false?"lock-open":"lock")}<span>${esc(p.name)}<small>${p.state.locked===undefined?"Sin estado":p.state.locked?"Cerrada. Toca para abrir":"Abierta. Toca para cerrar"}</small></span>`;
+const vacio=`<button class="row" data-cargar-demo>${icono("flask-conical")}<span>Cargar la casa de demostración<small>Datos simulados para probar la interfaz</small></span></button>`;
+async function cargar(){
+  try{H=await api("GET","/house")}catch(x){msg="No se puede conectar con el servidor."}
+  if(!H.rooms.some(r=>r.id===elegida))elegida=H.rooms[0]?.id??null;
+  if(sala!=="Todas"&&!H.rooms.some(r=>r.id===sala))sala="Todas";
+  pintar();
+}
+async function estado(id,s){
+  try{const r=await api("PUT",`/devices/${id}/state`,s);H.devices.find(x=>x.id===id).state=r.state;msg=""}catch(x){msg=x.message}
+  pintar();
+}
+function pintar(){
+  $("#avatar").textContent=yo?yo.display_name.trim()[0].toUpperCase():"";
+  const L=of("light"),n=L.filter(l=>l.state.on).length,p=of("lock")[0];
+  let t=!H.rooms.length?"Tu casa todavía está vacía.":L.length?(n?(n===1?"Hay 1 luz encendida":`Hay ${n} luces encendidas`):"Todas las luces están apagadas"):"No hay luces configuradas";
+  if(H.rooms.length)t+=p&&p.state.locked!==undefined?(p.state.locked?" y la puerta está cerrada.":" y la puerta está abierta."):".";
+  $("#resumen").textContent=t;$("#aviso").textContent=msg;
+  document.querySelectorAll("[data-demo]").forEach(x=>x.style.display=H.demo?"":"none");
+  $("#tiempo").style.display=H.demo?"":"none";
+  $("#salas").innerHTML=["Todas",...H.rooms].map(r=>{const k=r==="Todas"?r:r.id;return `<button data-sala="${k}" aria-pressed="${k===sala}">${r==="Todas"?r:esc(r.name)}</button>`}).join("");
+  $("#luces").innerHTML=!H.rooms.length?vacio:L.filter(l=>sala==="Todas"||l.room_id===sala).map(filaLuz).join("")||`<div class="row mu">No hay luces en esta habitación.</div>`;
+  const th=of("thermostat")[0];
+  $("#clima").style.display=th?"":"none";
+  if(th){$("#obj").textContent=th.state.target===undefined?"--":num(th.state.target)+"°";$("#ahora").textContent=th.state.current===undefined?"Objetivo":`Objetivo. Ahora hay ${num(th.state.current)}°`}
+  $("#puerta").style.display=p?"":"none";
+  if(p){$("#puerta").dataset.p=p.id;$("#puerta").innerHTML=pInner(p)}
+  $("#play").innerHTML=icono(suena?"pause":"play")+`<span>Pista de ejemplo<small>${suena?"Reproducción simulada":"En pausa"}</small></span>`;
+  $("#escenas").innerHTML=H.scenes.map(s=>`<button class="row" data-escena="${s.id}">${icono(s.icon)}<span>${esc(s.name)}<small>${esc(s.description)}</small></span></button>`).join("");
+  $("#escenas").parentElement.style.display=H.scenes.length?"":"none";
+  habitaciones();iconos();
+}
+function habitaciones(){
+  if(!H.rooms.length){$("#lista").innerHTML="";$("#detalle").innerHTML=`<div class="g">${vacio}</div>`;return}
+  $("#lista").innerHTML=H.rooms.map(r=>{
+    const l=of("light",r.id),n=l.filter(x=>x.state.on).length,p=of("lock",r.id)[0],c=H.devices.filter(x=>x.room_id===r.id).length;
+    const est=p&&p.state.locked!==undefined?(p.state.locked?"Puerta cerrada":"Puerta abierta"):l.length?(n?`${n} ${n===1?"luz encendida":"luces encendidas"}`:"Luces apagadas"):c?`${c} ${c===1?"dispositivo":"dispositivos"}`:"Sin dispositivos";
+    return `<button class="row" data-hab="${r.id}" aria-pressed="${r.id===elegida}">${icono(r.icon)}<span>${esc(r.name)}<small>${est}</small></span>${icono("chevron-right")}</button>`}).join("");
+  const r=H.rooms.find(x=>x.id===elegida),l=of("light",r.id),p=of("lock",r.id)[0],s=of("sensor",r.id)[0];
+  let h=msg?`<p class="mu">${esc(msg)}</p>`:"";
+  h+=`<section><h2>${esc(r.name)}</h2>`+(s&&s.state.temperature!==undefined?`<div class="g dato"><div><b class="big">${num(s.state.temperature)}°</b><div class="mu">Temperatura</div></div>${s.state.humidity!==undefined?`<div><b class="big">${Math.round(s.state.humidity)} %</b><div class="mu">Humedad</div></div>`:""}</div>`:"")+`</section>`;
+  if(l.length)h+=`<section><h2>Luces</h2><div class="g">${l.map(filaLuz).join("")}</div></section><button class="btn" data-apagar ${l.some(x=>x.state.on)?"":"disabled style='opacity:.4'"}>Apagar luces de esta habitación</button>`;
+  if(p)h+=`<section><h2>Seguridad</h2><div class="g"><button class="row" data-p="${p.id}">${pInner(p)}</button></div></section>`;
+  if(!H.devices.some(x=>x.room_id===r.id))h+=`<p class="mu">Esta habitación todavía no tiene dispositivos.</p>`;
+  $("#detalle").innerHTML=h;
+}
+const menu=[["Inicio","house"],["Habitaciones","sofa"],["Cámaras","video"],["Música","music"],["Clima","thermometer"],["Asistente","mic"],["Más","layout-grid"],["Ajustes","settings"]];
+const mas=["Mi casa","Dispositivos","Automatizaciones","Calendario","Notificaciones","Ajustes"];
+function ir(s){
+  msg="";$("#migas").textContent=s;
+  $("#inicio").style.display=s==="Inicio"?"block":"none";
+  $("#hab").style.display=s==="Habitaciones"?"block":"none";
+  $("#ajustes").style.display=s==="Ajustes"?"block":"none";
+  $("#otra").style.display=["Inicio","Habitaciones","Ajustes"].includes(s)?"none":"block";
+  if(s==="Ajustes")ajustes();
+  $("#otra h1").textContent=s;
+  $("#otra p").textContent=s==="Más"?"Elige una sección.":"Esta pantalla todavía no está diseñada.";
+  $("#otra div").innerHTML=s==="Más"?mas.map(m=>`<button class="btn" data-ir="${m}">${m}</button>`).join("")+`<button class="btn" data-salir>Cerrar sesión${yo?` (${esc(yo.display_name)})`:""}</button>`:"";
+  $("#nav").innerHTML=menu.map(([m,i])=>`<button data-ir="${m}" title="${m}" aria-label="${m}" ${m===s||(m==="Más"&&s!=="Ajustes"&&mas.includes(s))?'aria-current="page"':""}>${icono(i)}<span>${m}</span></button>`).join("");
+  iconos();scrollTo(0,0);
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("button");if(!b||b.disabled)return;const d=b.dataset;
+  if(d.ir)return ir(d.ir);
+  if(b.id==="avatar"){if(!yo)return;const m=$("#menu");if(m.style.display==="block"){m.style.display="none";return}
+    m.innerHTML=`<div class="quien"><b>${esc(yo.display_name)}</b><small>${ROL[yo.role]}</small></div><button class="row" data-ir="Ajustes">${icono("user")}<span>Mi cuenta</span></button>${puede("users.manage")?`<button class="row" data-ir="Ajustes">${icono("users")}<span>Usuarios</span></button>`:""}<button class="row" data-salir>${icono("log-out")}<span>Cerrar sesión</span></button>`;
+    m.style.display="block";return iconos()}
+  if(d.f){dlgUser=null;return abrir(d.f)}
+  if(d.u){dlgUser=usuarios.find(x=>x.id==d.u);return abrir("editar")}
+  if(d.a)return accion(d.a);
+  if(b.id==="cerrarDlg")return $("#dlg").close();
+  if("salir" in d){await api("POST","/auth/logout");yo=null;modo="entrar";H={rooms:[],devices:[],scenes:[],demo:false};return mostrarAcceso()}
+  if(b.id==="no")return $("#conf").close();
+  if(b.id==="si"){$("#conf").close();return estado(pendiente,{locked:false})}
+  if("cargarDemo" in d){try{await api("POST","/demo");msg=""}catch(x){msg=x.message}return cargar()}
+  if(d.sala)sala=d.sala==="Todas"?"Todas":+d.sala;
+  if(d.hab)elegida=+d.hab;
+  if(d.luz)return estado(+d.luz,{on:!H.devices.find(x=>x.id==d.luz).state.on});
+  if(d.t){const th=of("thermostat")[0];return estado(th.id,{target:(th.state.target??21)+ +d.t})}
+  if("apagar" in d)return void await Promise.all(of("light",elegida).filter(l=>l.state.on).map(l=>estado(l.id,{on:false})));
+  if(d.escena){try{await api("POST",`/scenes/${d.escena}/apply`);msg=""}catch(x){msg=x.message}return cargar()}
+  if(d.p){const P=H.devices.find(x=>x.id==d.p);
+    if(P.state.locked===false)return estado(P.id,{locked:true});
+    pendiente=P.id;$("#conf h2").textContent=`¿Abrir ${P.name}?`;
+    $("#conf p").textContent=P.simulated?"Es un dispositivo de demostración: no se abre ninguna puerta real.":"Se enviará la orden de apertura.";
+    return $("#conf").showModal()}
+  if(b.id==="play")suena=!suena;
+  pintar();
+});
+let yo=null,modo="entrar";
+function mostrarAcceso(err=""){
+  if(modo==="cambiar"){$("#acceso").innerHTML=`<form class="g tarjeta" id="fa"><h1>FUSIÓN HOME</h1><p class="mu">Elige tu propia contraseña para continuar.</p><input name="current" type="password" placeholder="Contraseña actual (la provisional)" autocomplete="current-password" required><input name="new" type="password" placeholder="Contraseña nueva (mínimo 10)" autocomplete="new-password" required><input name="new2" type="password" placeholder="Repite la nueva" autocomplete="new-password" required><p class="mu" role="alert">${esc(err)}</p><button class="pri">Guardar y entrar</button></form>`;$("#acceso").style.display="grid";$("#fa input").focus();return}
+  const c=modo==="crear";
+  $("#acceso").innerHTML=`<form class="g tarjeta" id="fa"><h1>FUSIÓN HOME</h1><p class="mu">${c?"Crea la cuenta de administrador":"Inicia sesión"}</p>${c?`<input name="display_name" placeholder="Tu nombre" autocomplete="name" required>`:""}<input name="username" placeholder="Usuario" autocomplete="username" autocapitalize="none" required><input name="password" type="password" placeholder="Contraseña" autocomplete="${c?"new-password":"current-password"}" required>${c?`<input name="password2" type="password" placeholder="Repite la contraseña" autocomplete="new-password" required><input name="code" placeholder="Código de configuración" autocapitalize="none" autocomplete="off" required><p class="mu">Lo verás con: docker logs fusion-home</p>`:""}<p class="mu" role="alert">${esc(err)}</p><button class="pri">${c?"Crear cuenta":"Entrar"}</button></form>`;
+  $("#acceso").style.display="grid";$("#fa input").focus();
+}
+async function iniciar(){
+  try{const s=await api("GET","/auth/state");modo=s.setup_needed?"crear":"entrar";if(s.user){yo=s.user;if(yo.must_change_password){modo="cambiar";return mostrarAcceso()}return cargar()}}catch(x){}
+  mostrarAcceso();
+}
+document.addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(e.target.id!=="fa")return enviar(e.target);
+  const f=Object.fromEntries(new FormData(e.target));
+  try{
+    if(modo==="cambiar"){
+      if(f.new!==f.new2)throw new Error("Las contraseñas nuevas no coinciden.");
+      await api("POST","/auth/password",{current:f.current,new:f.new});yo.must_change_password=false;modo="entrar";
+    }else{
+      if(modo==="crear"){if(f.password!==f.password2)throw new Error("Las contraseñas no coinciden.");delete f.password2}
+      yo=(await api("POST",modo==="crear"?"/auth/setup":"/auth/login",f)).user;
+      if(yo.must_change_password){modo="cambiar";return mostrarAcceso()}
+    }
+    $("#acceso").style.display="none";msg="";cargar();
+  }catch(x){mostrarAcceso(x.message)}
+});
+let usuarios=[],dlgUser=null;
+const ROL={admin:"Administrador",member:"Miembro",guest:"Invitado"};
+const puede=p=>!!yo&&yo.permissions.includes(p);
+const campo=(n,l,t="text",v="",ex="")=>`<label class="mu">${l}<input name="${n}" type="${t}" value="${esc(v)}" ${ex} required></label>`;
+const rolSel=v=>`<label class="mu">Rol<select name="role">${Object.entries(ROL).map(([k,t])=>`<option value="${k}" ${k===v?"selected":""}>${t}</option>`).join("")}</select></label><p class="mu">Administrador: todo. Miembro: ve y controla dispositivos. Invitado: solo ve la casa.</p>`;
+const fecha=d=>d?new Date(d.replace(" ","T")+"Z").toLocaleString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"nunca";
+async function ajustes(){
+  if(!yo)return;
+  if(puede("users.manage")){try{usuarios=await api("GET","/users")}catch(x){msg=x.message}}
+  let h=`<header><h1>Ajustes</h1></header>`+(msg?`<p class="mu">${esc(msg)}</p>`:"");
+  h+=`<section><h2>Mi cuenta</h2><div class="g"><div class="row">${icono("user")}<span>${esc(yo.display_name)}<small>@${esc(yo.username)} · ${ROL[yo.role]}</small></span></div><button class="row" data-f="mipw">${icono("key-round")}<span>Cambiar mi contraseña</span></button><button class="row" data-salir>${icono("log-out")}<span>Cerrar sesión</span></button></div></section>`;
+  if(puede("users.manage"))h+=`<section style="margin-top:20px"><h2>Usuarios</h2><div class="g">${usuarios.map(u=>`<button class="row" data-u="${u.id}">${icono(u.active?"user":"user-x")}<span>${esc(u.display_name)}<small>@${esc(u.username)} · ${ROL[u.role]}${u.active?"":" · Desactivada"}${u.must_change_password?" · Contraseña provisional":""} · Último acceso: ${fecha(u.last_login_at)}</small></span>${icono("chevron-right")}</button>`).join("")}<button class="row" data-f="crear">${icono("plus")}<span>Añadir persona</span></button></div></section>`;
+  $("#ajustes").innerHTML=h;iconos();
+}
+function abrir(f){
+  const u=dlgUser,self=!!u&&u.id===yo.id,btn=(a,t,c="")=>`<button type="button" class="btn ${c}" data-a="${a}">${t}</button>`;
+  const T={
+    crear:["Añadir persona",campo("display_name","Nombre")+campo("username","Usuario","text","","autocapitalize=none autocomplete=off")+rolSel("member")+campo("password","Contraseña provisional (mínimo 10 caracteres)","password","","autocomplete=new-password")+`<p class="mu">Tendrá que elegir su propia contraseña al entrar.</p>`,"Crear",""],
+    editar:[u&&u.display_name,campo("display_name","Nombre","text",u&&u.display_name)+campo("username","Usuario","text",u&&u.username,"autocapitalize=none")+(self?`<p class="mu">No puedes cambiar tu propio rol ni desactivar tu cuenta.</p>`:rolSel(u&&u.role)),"Guardar",self?"":`<span class="acc" style="justify-content:flex-start;flex-wrap:wrap">${btn("activo",u&&u.active?"Desactivar":"Reactivar")}${btn("reset","Contraseña provisional")}${btn("sesiones","Cerrar sus sesiones")}${u&&!u.active?btn("borrar","Borrar","bad"):""}</span>`],
+    mipw:["Cambiar mi contraseña",campo("current","Contraseña actual","password","","autocomplete=current-password")+campo("new","Contraseña nueva (mínimo 10)","password","","autocomplete=new-password")+campo("new2","Repite la nueva","password","","autocomplete=new-password"),"Cambiar",""],
+    reset:[`Contraseña provisional para ${u&&u.display_name}`,campo("password","Contraseña provisional","password","","autocomplete=new-password")+`<p class="mu">Se cerrarán sus sesiones y tendrá que elegir una nueva al entrar.</p>`,"Guardar",""],
+    borrar:[`¿Borrar a ${u&&u.display_name}?`,`<p class="mu">La cuenta se elimina de forma definitiva.</p>`+campo("admin_password","Tu contraseña","password","","autocomplete=current-password"),"Borrar",""]
+  }[f];
+  $("#dlg").innerHTML=`<form data-f="${f}" autocomplete="off"><h2>${esc(T[0])}</h2>${T[1]}<p class="mu bad" id="derr" role="alert"></p>${T[3]}<span class="acc"><button type="button" class="btn" id="cerrarDlg">Cancelar</button><button class="btn pri">${T[2]}</button></span></form>`;
+  if(!$("#dlg").open)$("#dlg").showModal();
+}
+async function accion(a){
+  const u=dlgUser;
+  try{
+    if(a==="activo")await api("PATCH",`/users/${u.id}`,{active:!u.active});
+    else if(a==="sesiones"){await api("POST",`/users/${u.id}/sessions/revoke`);msg=`Sesiones de ${u.display_name} cerradas.`}
+    else return abrir(a);
+    $("#dlg").close();if(a==="activo")msg="";await ajustes();
+  }catch(x){$("#derr").textContent=x.message}
+}
+async function enviar(form){
+  const f=Object.fromEntries(new FormData(form)),k=form.dataset.f,u=dlgUser;
+  try{
+    if(k==="crear"){await api("POST","/users",f);msg=""}
+    else if(k==="editar"){const b={display_name:f.display_name,username:f.username};if(u.id!==yo.id)b.role=f.role;await api("PATCH",`/users/${u.id}`,b);if(u.id===yo.id){yo.display_name=f.display_name.trim();yo.username=f.username.trim().toLowerCase()}msg=""}
+    else if(k==="mipw"){if(f.new!==f.new2)throw new Error("Las contraseñas nuevas no coinciden.");await api("POST","/auth/password",{current:f.current,new:f.new});msg="Contraseña cambiada. Se han cerrado tus otras sesiones."}
+    else if(k==="reset"){await api("POST",`/users/${u.id}/password`,{password:f.password});msg=`Contraseña provisional guardada para ${u.display_name}.`}
+    else if(k==="borrar"){await api("POST",`/users/${u.id}/delete`,{admin_password:f.admin_password});msg="Cuenta borrada."}
+    $("#dlg").close();await ajustes();
+  }catch(x){$("#derr").textContent=x.message}
+}
+document.addEventListener("click",e=>{if(!e.target.closest("#avatar"))$("#menu").style.display="none"});
+function reloj(){
+  const a=new Date();
+  $("#hora").textContent=a.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
+  const f=a.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
+  $("#fecha").textContent=f[0].toUpperCase()+f.slice(1);
+}
+reloj();setInterval(reloj,1000);ir("Inicio");iniciar();
+</script>
+</body>
+</html>
